@@ -1,0 +1,15 @@
+x,y 输入输出数据映射到unit vector上
+误差为坐标的mse
+15隐藏单元
+
+MAX_DISTANCE = 2.0       # 最大距离 (米)
+MIN_DISTANCE = 0.16      # 最小距离 (米)
+MEAN_SPEED = 1.2         # 平均速度 (米/秒)
+SPEED_STD = 0.4          # 速度标准差 (米/秒)
+MIN_SPEED = 0.8          # 最小速度 (米/秒)
+MAX_SPEED = 2            # 最大速度 (米/秒)
+DIRECTION_CHANGE_PROB = 20 # 方向变化概率 (次/秒)
+DIRECTION_CHANGE_STD = 0.6 # 角度变化标准差 (弧度)
+DETECTION_INTERVAL = 0.1 # 探测间隔 (秒)
+NUM_GROUPS = 150000           # 数据组数
+TIME_STEPS = 30          # 每组时间步数

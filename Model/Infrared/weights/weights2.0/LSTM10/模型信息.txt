@@ -1,0 +1,387 @@
+import math
+import random
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 可调整参数
+MAX_DISTANCE = 2.0       # 最大距离 (米)
+MIN_DISTANCE = 0.16      # 最小距离 (米)
+MEAN_SPEED = 0.6         # 平均速度 (米/秒)
+SPEED_STD = 0.1          # 速度标准差 (米/秒)
+MIN_SPEED = 0.3          # 最小速度 (米/秒)
+MAX_SPEED = 0.9            # 最大速度 (米/秒)
+DIRECTION_CHANGE_PROB = 20 # 方向变化概率 (次/秒)
+DIRECTION_CHANGE_STD = 0.6 # 角度变化标准差 (弧度)
+DETECTION_INTERVAL = 0.01 # 探测间隔 (秒)
+NUM_GROUPS = 30000           # 数据组数
+TIME_STEPS = 800          # 每组时间步数
+
+class Ball:
+    def __init__(self):
+        self.pos = self._random_position()
+        self.velocity = self._random_velocity()
+        
+    def _random_position(self):
+        angle = random.uniform(0, 2 * math.pi)
+        distance = random.uniform(MIN_DISTANCE * 1.1, MAX_DISTANCE * 0.9)
+        return np.array([distance * math.cos(angle), distance * math.sin(angle)])
+    
+    def _random_velocity(self):
+        speed = self._get_normal_speed()
+        angle = random.uniform(0, 2 * math.pi)
+        return np.array([speed * math.cos(angle), speed * math.sin(angle)])
+    
+    def _get_normal_speed(self):
+        while True:
+            speed = random.gauss(MEAN_SPEED, SPEED_STD)
+            if MIN_SPEED <= speed <= MAX_SPEED:
+                return speed
+    
+    def update(self, dt):
+        if random.random() < DIRECTION_CHANGE_PROB * dt:
+            self._normal_direction_change()
+        
+        self.pos += self.velocity * dt
+        self._handle_collisions()
+    
+    def _normal_direction_change(self):
+        current_angle = math.atan2(self.velocity[1], self.velocity[0])
+        angle_change = random.gauss(0, DIRECTION_CHANGE_STD)
+        new_angle = current_angle + angle_change
+        speed = self._get_normal_speed()
+        self.velocity = np.array([speed * math.cos(new_angle), speed * math.sin(new_angle)])
+    
+    def _handle_collisions(self):
+        distance = np.linalg.norm(self.pos)
+        if distance > MAX_DISTANCE or distance < MIN_DISTANCE:
+            # 计算法向量
+            if distance > MAX_DISTANCE:
+                normal = self.pos / distance  # 外圈法向量（向外）
+                boundary_dist = MAX_DISTANCE
+                pos_scale = 0.999  # 外圈向内调整
+            else:
+                normal = -self.pos / distance  # 内圈法向量（向外）
+                boundary_dist = MIN_DISTANCE
+                pos_scale = 1.001  # 内圈向外调整
+            
+            # 速度反射
+            self.velocity -= 2 * np.dot(self.velocity, normal) * normal
+            
+            # 位置修正
+            if distance > MAX_DISTANCE:
+                self.pos = boundary_dist * normal * pos_scale
+            else:
+                self.pos = boundary_dist * -normal * pos_scale
+    
+    def get_clock_direction(self):
+        angle = (math.pi/2 - math.atan2(self.pos[1], self.pos[0])) % (2*math.pi)
+        return int(round(angle / (math.pi/6))) % 12 or 12
+    
+    def get_relative_angle(self):
+        return math.degrees(math.atan2(self.pos[1], self.pos[0])) % 360
+    def get_speed(self):
+        return np.linalg.norm(self.velocity)
+    
+    def get_velocity_direction(self):
+        return math.degrees(math.atan2(self.velocity[1], self.velocity[0])) % 360
+
+def visualize_ball_trajectory(positions, velocities, steps=50, interval=0.1):
+    """
+    可视化球的运动轨迹
+    :param positions: 位置列表
+    :param velocities: 速度列表
+    :param steps: 总步数
+    :param interval: 测量间隔(秒)
+    """
+    # 转换为数组
+    positions = np.array(positions)
+    x = positions[:, 0]
+    y = positions[:, 1]
+    
+    # 创建图形
+    plt.figure(figsize=(10, 10))
+    ax = plt.subplot(111, aspect='equal')
+    
+    # 绘制边界
+    circle_out = plt.Circle((0, 0), MAX_DISTANCE, color='r', fill=False, linestyle='--', linewidth=1)
+    circle_in = plt.Circle((0, 0), MIN_DISTANCE, color='b', fill=False, linestyle='--', linewidth=1)
+    ax.add_artist(circle_out)
+    ax.add_artist(circle_in)
+    
+    # 绘制轨迹
+    plt.plot(x, y, 'g-', linewidth=1, alpha=0.5, label='trajectory')
+    plt.scatter(x, y, c=range(len(positions)), cmap='viridis', s=20, label='position')
+    
+    # 标记起点和终点
+    plt.scatter(positions[0, 0], positions[0, 1], c='green', s=100, marker='o', label='start')
+    plt.scatter(positions[-1, 0], positions[-1, 1], c='red', s=100, marker='x', label='end')
+    
+    # 添加速度矢量
+    for i in range(0, len(positions), max(1, len(positions)//10)):
+        dx = velocities[i][0] * 0.2
+        dy = velocities[i][1] * 0.2
+        plt.arrow(x[i], y[i], dx, dy, head_width=0.05, head_length=0.1, fc='blue', ec='blue')
+    
+    # 设置图形属性
+    plt.title(f'motion (interval={interval}s, steps={steps})')
+    plt.xlabel('X-coordinate (m)')
+    plt.ylabel('Y-coordinate (m)')
+    plt.grid(True)
+    plt.legend()
+    plt.colorbar(label='timestep')
+    
+    # 设置坐标轴范围
+    limit = MAX_DISTANCE * 1.1
+    plt.xlim(-limit, limit)
+    plt.ylim(-limit, limit)
+    
+    plt.show()
+
+
+
+def generate_data():
+    print("时间(s) | 时间步 | X坐标(m) | Y坐标(m) | 速度(m/s) | 速度方向(°) | 时钟方向 | 相对角度(°)")
+    print("-" * 110)
+    speed_history = []
+    positions = []  # 存储位置用于可视化
+    velocities = []  # 存储速度用于可视化
+    ball_inital = Ball()
+    for step in range(TIME_STEPS):
+        current_time = step * DETECTION_INTERVAL
+        ball_inital.update(DETECTION_INTERVAL)
+        positions.append(np.copy(ball_inital.pos))  # 保存位置
+        velocities.append(np.copy(ball_inital.velocity))  # 保存速度
+        # 获取所有变量
+        x, y = ball_inital.pos
+        speed = ball_inital.get_speed()
+        speed_history.append(speed)
+        vel_dir = ball_inital.get_velocity_direction()
+        clock_dir = ball_inital.get_clock_direction()
+        rel_angle = ball_inital.get_relative_angle()
+        
+        # 打印当前时间步数据
+        print(f"{current_time:6.1f} | {step+1:4}  | {x:7.2f} | {y:7.2f} | {speed:8.2f} | {vel_dir:10.2f}° | {clock_dir:8} | {rel_angle:9.2f}°")
+
+    # 打印本组速度统计信息
+    avg_speed = np.mean(speed_history)
+    std_speed = np.std(speed_history)
+    print(f"\n本组速度统计: 平均={avg_speed:.2f}m/s, 标准差={std_speed:.2f}m/s, "
+        f"最小值={min(speed_history):.2f}m/s, 最大值={max(speed_history):.2f}m/s")
+    
+    # 可视化这一组的轨迹
+    visualize_ball_trajectory(positions, velocities, TIME_STEPS, DETECTION_INTERVAL)
+    
+    """生成并保存数据"""
+    # 初始化数据存储
+    samples_clock = []      # 时钟方向数据
+    samples_angle = []      # 相对角度数据
+    
+    print(f"开始生成 {NUM_GROUPS} 组数据，每组 {TIME_STEPS} 步...\n")
+    
+    for group in range(NUM_GROUPS):
+        ball = Ball()
+        group_clock = []
+        group_angle = []
+        
+        for step in range(TIME_STEPS):
+            ball.update(DETECTION_INTERVAL)
+            
+            # 收集当前时间步数据
+            group_clock.append([ball.get_clock_direction()])
+            group_angle.append([ball.get_relative_angle()])
+        
+        # 添加到总样本
+        samples_clock.append(group_clock)
+        samples_angle.append(group_angle)
+        
+        print(f"已完成第 {group+1}/{NUM_GROUPS} 组")
+    
+    # 转换为numpy数组
+    clock_data = np.array(samples_clock, dtype=np.int8)     # (10,20,1)
+    angle_data = np.array(samples_angle, dtype=np.float32)  # (10,20,1)
+    
+    # 展示第一组数据
+    print("\n第一组数据示例:")
+    print("时间步 | 时钟方向 | 相对角度")
+    print("-" * 30)
+    for step in range(TIME_STEPS):
+        print(f"{step+1:4}  | {clock_data[0,step,0]:8} | {angle_data[0,step,0]:8.2f}°")
+    
+    # 保存数据文件
+    np.save("clock_data.npy", clock_data)
+    np.save("angle_data.npy", angle_data)
+    
+    print("\n数据形状:")
+    print(f"时钟方向: {clock_data.shape}")
+    print(f"相对角度: {angle_data.shape}")
+    print("\n数据已保存为 clock_data.npy 和 angle_data.npy")
+
+if __name__ == "__main__":
+    generate_data()
+
+
+
+
+
+
+
+10隐藏单元 800时间步 30000样本
+
+
+
+
+
+
+
+import numpy as np
+import tensorflow as tf
+from tensorflow import keras
+from tensorflow.keras import layers
+from tensorflow.keras.callbacks import EarlyStopping
+from sklearn.model_selection import train_test_split
+
+# 修改后的MSE指标（直接比较向量）
+def vector_mse(y_true, y_pred):
+    return tf.reduce_mean(tf.square(y_true - y_pred))  # 直接计算向量分量的MSE
+
+class BestEpochTracker(tf.keras.callbacks.Callback):
+    def __init__(self):
+        super().__init__()
+        self.best_epoch = 0
+        self.best_weights = None
+    
+    def on_epoch_end(self, epoch, logs=None):
+        current_val_mse = logs.get('val_vector_mse')  # 注意这里改为val_vector_mse
+        if not hasattr(self, 'best_val_mse') or current_val_mse < self.best_val_mse:
+            self.best_val_mse = current_val_mse
+            self.best_epoch = epoch + 1
+            self.best_weights = self.model.get_weights()
+
+class MSEMetricPrinter(tf.keras.callbacks.Callback):
+    def __init__(self, X_sample, y_sample):
+        super().__init__()
+        self.X_sample = X_sample
+        self.y_sample = y_sample  # 保持原始向量格式
+    
+    def on_epoch_end(self, epoch, logs=None):
+        train_mse = logs.get('vector_mse')
+        val_mse = logs.get('val_vector_mse')
+        print(f"Epoch {epoch+1} - 训练集向量MSE: {train_mse:.4f} - 验证集向量MSE: {val_mse:.4f}")
+        
+        # 显示向量形式的输入输出
+        sample_pred = self.model.predict(self.X_sample[np.newaxis, ...])[0]
+        
+        print("\n样本输入向量:")
+        print(self.X_sample)
+        
+        print("\n样本真实输出向量:")
+        print(self.y_sample)
+        
+        print("\n样本预测输出向量:")
+        print(sample_pred)
+        print("-"*50)
+
+# 主代码（数据预处理部分保持不变）
+TIME_STEPS = 800
+early_stopping = EarlyStopping(monitor='val_loss', patience=8, restore_best_weights=True)
+best_epoch_tracker = BestEpochTracker()
+
+'''
+# 数据加载和预处理（保持原向量化处理）
+clock_data = np.load('clock_data.npy')
+angle_data = np.load('angle_data.npy')
+
+X = np.stack([
+    np.sin(clock_data * (2*np.pi/12)),
+    np.cos(clock_data * (2*np.pi/12))
+], axis=-1).astype(np.float32)
+
+y = np.stack([
+    np.sin(angle_data * np.pi/180),
+    np.cos(angle_data * np.pi/180)
+], axis=-1).astype(np.float32)
+'''
+# 数据加载和预处理（修复版）
+clock_data = np.load('clock_data.npy')
+angle_data = np.load('angle_data.npy')
+
+# 移除多余的维度（如果存在）
+if len(clock_data.shape) == 3:
+    clock_data = np.squeeze(clock_data, axis=-1)  # 从(...,1)变为(...)
+if len(angle_data.shape) == 3:
+    angle_data = np.squeeze(angle_data, axis=-1)
+
+# 创建周期性编码
+X = np.stack([
+    np.sin(clock_data * (2*np.pi/12)),
+    np.cos(clock_data * (2*np.pi/12))
+], axis=-1).astype(np.float32)  # 形状(NUM_SAMPLES, TIME_STEPS, 2)
+
+y = np.stack([
+    np.sin(angle_data * np.pi/180),
+    np.cos(angle_data * np.pi/180)
+], axis=-1).astype(np.float32)  # 形状(NUM_SAMPLES, TIME_STEPS, 2)
+
+# 检查最终形状
+print("X shape:", X.shape)  # 应为(样本数, 30, 2)
+print("y shape:", y.shape)  # 应为(样本数, 30, 2)
+
+
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.3, random_state=42)
+
+# 准备样本（保持向量格式）
+sample_idx = 0
+X_sample = X_val[sample_idx]
+y_sample = y_val[sample_idx]
+
+# 模型结构（保持原状）
+model = keras.Sequential([
+    layers.LSTM(10, return_sequences=True, input_shape=(TIME_STEPS, 2)),
+    layers.TimeDistributed(layers.Dense(2, activation='tanh'))
+])
+
+# 编译时使用新的指标名称
+model.compile(
+    optimizer='adam',
+    loss='mse',
+    metrics=[vector_mse]  # 使用新的向量MSE指标
+)
+
+# 打印模型结构
+model.summary()
+
+# 训练（回调使用新指标名）
+mse_printer = MSEMetricPrinter(X_sample, y_sample)
+history = model.fit(
+    X_train, y_train,
+    epochs=60,
+    validation_data=(X_val, y_val),
+    callbacks=[early_stopping, best_epoch_tracker, mse_printer],
+    verbose=1
+)
+
+# 最终输出
+print(f"\n最佳epoch: {best_epoch_tracker.best_epoch}")
+print(f"对应验证集向量MSE: {best_epoch_tracker.best_val_mse:.4f}")
+
+# 导出模型参数
+model.set_weights(best_epoch_tracker.best_weights)
+weights = model.get_weights()
+for i, weight in enumerate(model.get_weights()):
+    np.save(f"lstm_weight_{i}.npy", weight)
+
+# 生成 C 语言头文件
+with open("lstm_weights.h", "w") as f:
+    f.write("#ifndef LSTM_WEIGHTS_H\n")
+    f.write("#define LSTM_WEIGHTS_H\n\n")
+    f.write("#include <stdint.h>\n\n")
+
+    for i, weight in enumerate(weights):
+        f.write(f"// Weight {i}, shape: {weight.shape}\n")
+        f.write(f"const double weight_{i}[] = {{\n")
+        f.write(", ".join(map(str, weight.flatten())))
+        f.write("\n};\n\n")
+
+    f.write("#endif // LSTM_WEIGHTS_H\n")
+
+print("训练完成，模型参数已保存！")
